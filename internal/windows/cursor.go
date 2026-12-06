@@ -38,7 +38,18 @@ func cursorMasks(c platform.Cursor, size int) (and, xor []byte, hx, hy int) {
 	and, xor = make([]byte, stride*size), make([]byte, stride*size)
 	black := make([]bool, size*size)
 	white := make([]bool, size*size)
-	at := func(i, j int) (x, y float64) { return (float64(i) + 0.5) / f, (float64(j) + 0.5) / f }
+	// The magnifier is drawn smaller than the cell: a system cursor's ink
+	// covers a small part of its cell, while the full-size glyph covered
+	// nearly half of it, reading about twice as large as the arrow or
+	// hand around it (#2945). The cell cursor keeps the whole cell.
+	scale := 1.0
+	if c != platform.CursorCell {
+		scale = 0.75
+	}
+	at := func(i, j int) (x, y float64) {
+		x, y = (float64(i)+0.5)/f, (float64(j)+0.5)/f
+		return 16 + (x-16)/scale, 16 + (y-16)/scale
+	}
 	if c == platform.CursorCell {
 		// A white plus with a black edge.
 		const arm, half = 10.5, 2.5
@@ -89,7 +100,8 @@ func cursorMasks(c platform.Cursor, size int) (and, xor []byte, hx, hy int) {
 				}
 			}
 		}
-		hx, hy = int(cx*f), int(cy*f)
+		hx = int((16 + (cx-16)*scale) * f)
+		hy = int((16 + (cy-16)*scale) * f)
 	}
 	for j := range size {
 		for i := range size {
