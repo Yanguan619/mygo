@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"unsafe"
 
 	"github.com/egoist/mygo/internal/reactive"
 	sa "github.com/egoist/mygo/internal/styleattr"
@@ -16,6 +17,17 @@ func Text[V StringValue](v V) Element {
 	c := here()
 	el := c.add(kindText)
 	id, e := el.id, c.e
+	if _, ok := any((*V)(nil)).(*string); ok {
+		s := *(*string)(unsafe.Pointer(&v))
+		if sayAgain != nil {
+			if say := sayAgain(s); say != nil {
+				reactive.Bind(say, func(s string) { e.setText(id, s) })
+				return el
+			}
+		}
+		e.setText(id, s)
+		return el
+	}
 	bindString(v, func(s string) { e.setText(id, s) })
 	return el
 }
@@ -120,6 +132,38 @@ func (d *lineDeco) fancy() bool {
 	return d.wavy || d.dotted || d.color.IsSet() || d.thick > 0 || d.offset != 0 || d.shift != 0
 }
 
+// saMask builds a cstyle.set bitmask for the given styleattr units.
+func saMask(units ...uint) (m [sa.MaskWords]uint64) {
+	for _, u := range units {
+		m[u/64] |= 1 << (u % 64)
+	}
+	return m
+}
+
+func (s *cstyle) hasAny(m [sa.MaskWords]uint64) bool {
+	return s.set[0]&m[0]|s.set[1]&m[1]|s.set[2]&m[2] != 0
+}
+
+// textUnitsMask marks all text-related units in cstyle.set, and
+// rareTextUnitsMask marks the rarer subset checked by inheritText.
+var textUnitsMask = saMask(
+	sa.UFont, sa.UFontSize, sa.UFontWeight, sa.UItalic, sa.UTextAlign,
+	sa.UTextColor, sa.ULineHeight, sa.ULetterSpacing, sa.UMaxLines, sa.UNoWrap,
+	sa.USingleLine, sa.UUnderline, sa.UStrikethrough, sa.UFixedLineHeight,
+	sa.UWavyUnderline, sa.UDottedUnderline, sa.UDecorationColor,
+	sa.UDecorationThickness, sa.UUnderlineOffset, sa.UTextBackground,
+	sa.UTextStroke, sa.UTextShadow, sa.UFontFeatures, sa.UTabSize,
+	sa.UBalance, sa.UPretty, sa.UEllipsis, sa.USelectionColor,
+	sa.UCaretColor, sa.UPlaceholderColor, sa.UCaretWidth,
+)
+
+var rareTextUnitsMask = saMask(
+	sa.UWavyUnderline, sa.UDottedUnderline, sa.UDecorationColor,
+	sa.UDecorationThickness, sa.UUnderlineOffset, sa.UTextBackground,
+	sa.UTextStroke, sa.UTextShadow, sa.UFontFeatures, sa.UTabSize,
+	sa.USelectionColor, sa.UCaretColor, sa.UPlaceholderColor, sa.UCaretWidth,
+)
+
 // textStyleOf returns the inherited text style of id.
 func (e *engine) textStyleOf(id nodeID) textStyle {
 	var out textStyle
@@ -137,8 +181,15 @@ func (e *engine) textStyleOf(id nodeID) textStyle {
 				lang = x.lang
 			}
 		}
+		pn := e.n(p)
+		if pn.rstyle == 0 && pn.flags&flagMoving == 0 {
+			continue
+		}
 		// What it paints: a TextColor transition's color on the way.
 		s := e.paintStyle(p)
+		if !s.hasAny(textUnitsMask) && !s.TextColor.IsSet() {
+			continue
+		}
 		if !famSet && s.Font != "" {
 			fam, famSet = s.Font, true
 		}
@@ -185,16 +236,18 @@ func (e *engine) textStyleOf(id nodeID) textStyle {
 		if !wrapSet && s.has(sa.UNoWrap) {
 			out.noWrap, wrapSet = s.NoWrap, true
 		}
-		e.inheritText(&out, s, &waveSet)
-		if !underSet && (s.WavyUnderline || s.DottedUnderline) {
-			// A wavy or dotted line is an underline.
-			out.underline, underSet = true, true
-		}
-		if features == "" {
-			features = s.FontFeatures
-		}
-		if !tabSet && s.has(sa.UTabSize) {
-			tab, tabSet = s.TabSize, true
+		if s.hasAny(rareTextUnitsMask) {
+			e.inheritText(&out, s, &waveSet)
+			if !underSet && (s.WavyUnderline || s.DottedUnderline) {
+				// A wavy or dotted line is an underline.
+				out.underline, underSet = true, true
+			}
+			if features == "" {
+				features = s.FontFeatures
+			}
+			if !tabSet && s.has(sa.UTabSize) {
+				tab, tabSet = s.TabSize, true
+			}
 		}
 	}
 	if fam == "" || size == 0 {
@@ -291,7 +344,7 @@ func (e *engine) shape(id nodeID, width float32) *text.Layout {
 	}
 	p, ts := e.textParams(id, width)
 	var l *text.Layout
-	if tc.l != nil && tc.ts == ts.ts && tc.l.Params.Text == p.Text && tc.l.Params.Spans == p.Spans && tc.l.Params.RTL == p.RTL {
+	if tc.l != nil && tc.l.Params.Style == ts.ts && tc.l.Params.Text == p.Text && tc.l.Params.Spans == p.Spans && tc.l.Params.RTL == p.RTL {
 		// The same text in the same font: its shaping is kept, only its
 		// lines break again.
 		l = e.text.LayoutFrom(tc.l, p)
@@ -299,7 +352,7 @@ func (e *engine) shape(id nodeID, width float32) *text.Layout {
 		l = e.text.Layout(p)
 	}
 	e.stats.Shaped++
-	*tc = textCache{l: l, width: width, ts: ts.ts, color: ts.color, ok: true}
+	*tc = textCache{l: l, width: width, color: ts.color, ok: true}
 	return l
 }
 
@@ -316,7 +369,7 @@ func (e *engine) textWidest(id nodeID) float32 {
 	p.NoBreakWords, p.Balance, p.Pretty = true, false, false
 	tc := &e.tcache[id]
 	var l *text.Layout
-	if tc.l != nil && tc.l.Params.Text == p.Text && tc.l.Params.Spans == p.Spans && tc.l.Params.RTL == p.RTL && tc.ts == p.Style {
+	if tc.l != nil && tc.l.Params.Text == p.Text && tc.l.Params.Spans == p.Spans && tc.l.Params.RTL == p.RTL && tc.l.Params.Style == p.Style {
 		l = e.text.LayoutFrom(tc.l, p)
 	} else {
 		l = e.text.Layout(p)

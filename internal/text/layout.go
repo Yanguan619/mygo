@@ -523,6 +523,11 @@ type System struct {
 
 	glyphs map[glyphKey]*atlasEntry
 	places map[placeKey]placement
+	// glyphFast is a direct-mapped L1 cache in front of glyphs, and
+	// lastPlace caches the most recent placement lookup.
+	glyphFast    [512]glyphFastEntry
+	lastPlaceKey placeKey
+	lastPlace    placement
 	// runs holds joined glyphs (GlyphRun).
 	runs  map[runKey]*atlasEntry
 	masks map[uint64]*atlasEntry
@@ -672,6 +677,7 @@ func (s *System) Reuse() {
 	s.frame += liveLayoutFrames
 	s.MaskAtlas, s.ColorAtlas = newAtlases()
 	clear(s.glyphs)
+	s.clearFastGlyphs()
 	clear(s.runs)
 	clear(s.masks)
 	clear(s.transient)
@@ -886,6 +892,7 @@ func (s *System) SetFontRendering(antialias, hinting, subpixels string) {
 		clear(s.marks)
 		clear(s.glyphs)
 		clear(s.places)
+		s.clearFastGlyphs()
 		clear(s.runs)
 	}
 }
@@ -1081,6 +1088,7 @@ func (s *System) forgetAll(f fontForgetter) {
 	clear(s.fonts)
 	clear(s.glyphs)
 	clear(s.places)
+	s.clearFastGlyphs()
 	clear(s.runs)
 	f.forgetFonts()
 }

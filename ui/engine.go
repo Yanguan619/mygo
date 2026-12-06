@@ -88,6 +88,10 @@ type engine struct {
 	width, height, scale float32
 	// laidW and laidH are the size the root was last laid out at.
 	laidW, laidH float32
+	// layClip is the active scroll-viewport clip in the local coordinates
+	// of the node being arranged, when layClipped is set.
+	layClip    Rect
+	layClipped bool
 	// pass counts layout passes; kidsBuf is the stack of children being
 	// laid out.
 	pass    uint32
