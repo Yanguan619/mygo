@@ -194,20 +194,6 @@ The counter of this post, built for release, is **9.4 MB** on macOS,
 down from 10.2 MB in 0.11. An app with web pages alone is the same size
 as before, as it links none of `ui`.
 
-One scene is slower:
-
-| A frame of | 0.11 | 1.0 | |
-|---|---:|---:|---:|
-| 600 boxes, every one moving and changing color | 190 µs | 339 µs | 1.8× slower |
-
-It is the worst case for a retained engine: every element changes every
-frame, so the bookkeeping that lets 1.0 skip what did not change buys
-nothing. Each box's new style is looked up in the window's table of
-styles, the price of sharing styles between elements, where 0.11 wrote
-it straight into the box. Scenes like it, a particle system or a game
-board, are better drawn by one element with
-[`Draw`](../../docs/ui/drawing.md), which paints them in a single pass.
-
 ## Linux on GTK 4 and Vulkan
 
 MyGo 1.0 moves Linux from GTK 3 and WebKitGTK 4.1 to GTK 4.14 and
