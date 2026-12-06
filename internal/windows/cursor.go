@@ -38,10 +38,8 @@ func cursorMasks(c platform.Cursor, size int) (and, xor []byte, hx, hy int) {
 	and, xor = make([]byte, stride*size), make([]byte, stride*size)
 	black := make([]bool, size*size)
 	white := make([]bool, size*size)
-	// The magnifier is drawn smaller than the cell: a system cursor's ink
-	// covers a small part of its cell, while the full-size glyph covered
-	// nearly half of it, reading about twice as large as the arrow or
-	// hand around it (#2945). The cell cursor keeps the whole cell.
+	// A system cursor leaves more of its cell transparent than the
+	// magnifier did at full size (#2945).
 	scale := 1.0
 	if c != platform.CursorCell {
 		scale = 0.75

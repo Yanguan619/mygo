@@ -66,10 +66,7 @@ func TestDrawnCursors(t *testing.T) {
 			}
 		}
 	}
-	// The drawn glyphs keep the cell to themselves: system cursors' ink
-	// covers a small part of theirs, and at full size the magnifier
-	// covered 44% of a 32px cell, reading about twice as heavy as the
-	// arrow (#2945).
+	// The zoom glyphs leave room around them, as system cursors do (#2945).
 	for _, c := range []platform.Cursor{platform.CursorZoomIn, platform.CursorZoomOut} {
 		for _, size := range []int{32, 48, 64} {
 			and, xor, _, _ := cursorMasks(c, size)
